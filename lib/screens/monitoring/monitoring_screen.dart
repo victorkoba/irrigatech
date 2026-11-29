@@ -25,7 +25,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
         context.read<IrrigationService>().refreshMonitoringData();
       }
     });
-    _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _pollingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (mounted) {
         context.read<IrrigationService>().refreshMonitoringData();
       }
