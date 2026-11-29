@@ -635,6 +635,86 @@ describe('6. Telemetria e Monitoramento de Sensores IoT', () => {
     assert.strictEqual(seededSummary.hasData, true);
     assert.ok(seededSummary.hourlyChart.length > 0);
   });
+
+  test('POST /monitoring/readings - Rejeita leituras fora da faixa física possível com 400 (RNF04 / RN05)', async () => {
+    const badMoisture = await fetch(`${baseUrl}/monitoring/readings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sectorId: 'setor_a', moisture: 145.0, temperature: 25.0 }),
+    });
+    assert.strictEqual(badMoisture.status, 400);
+
+    const badTemp = await fetch(`${baseUrl}/monitoring/readings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sectorId: 'setor_a', moisture: 45.0, temperature: 95.0 }),
+    });
+    assert.strictEqual(badTemp.status, 400);
+
+    const badPrecip = await fetch(`${baseUrl}/monitoring/readings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sectorId: 'setor_a', moisture: 45.0, temperature: 25.0, precipitation: -5.0 }),
+    });
+    assert.strictEqual(badPrecip.status, 400);
+  });
+
+  test('POST /monitoring/readings - Registra umidade do ar (RF03) e suspende irrigação automática sob chuva suficiente (RN04)', async () => {
+    const rainRes = await fetch(`${baseUrl}/monitoring/readings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sectorId: 'setor_a',
+        moisture: 32.0,
+        temperature: 24.0,
+        airHumidity: 88.0,
+        precipitation: 18.5,
+      }),
+    });
+    assert.strictEqual(rainRes.status, 201);
+    const sectorsAfterRain = await (await fetch(`${baseUrl}/sectors`)).json();
+    const secA = sectorsAfterRain.find(s => s.id === 'setor_a');
+    assert.strictEqual(secA.status, 'idle', 'Irrigação automática deve ser suspensa quando há precipitação suficiente (RN04)');
+  });
+
+  test('GET & POST & DELETE /monitoring/devices - Gerencia dispositivos IoT (RF14) e sinaliza falhas de sensores (RF19)', async () => {
+    const listRes = await fetch(`${baseUrl}/monitoring/devices`);
+    assert.strictEqual(listRes.status, 200);
+    const listBody = await listRes.json();
+    assert.ok(Array.isArray(listBody.devices));
+    assert.ok(Array.isArray(listBody.failedDevices));
+    assert.ok(listBody.failedDevices.length >= 1, 'Deve identificar dispositivos IoT com falha de comunicação (RF19)');
+
+    // Rejeita cadastro sem nome ou sectorId com 400
+    const badCreate = await fetch(`${baseUrl}/monitoring/devices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '' }),
+    });
+    assert.strictEqual(badCreate.status, 400);
+
+    // Cadastra novo dispositivo IoT
+    const createRes = await fetch(`${baseUrl}/monitoring/devices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Sensor Umidade Solo Teste E-01',
+        deviceType: 'SENSOR_SOLO',
+        model: 'ESP32 + Capacitivo v2',
+        sectorId: 'setor_e',
+      }),
+    });
+    assert.strictEqual(createRes.status, 201);
+    const createdDev = await createRes.json();
+    assert.strictEqual(createdDev.sectorId, 'setor_e');
+    assert.strictEqual(createdDev.status, 'ONLINE');
+
+    // Remove dispositivo IoT
+    const delRes = await fetch(`${baseUrl}/monitoring/devices/${createdDev.id}`, {
+      method: 'DELETE',
+    });
+    assert.strictEqual(delRes.status, 200);
+  });
 });
 
 describe('7. Relatórios e Exportação', () => {
@@ -680,6 +760,31 @@ describe('7. Relatórios e Exportação', () => {
   test('GET /reports/export/:id - Relatório inexistente retorna 404', async () => {
     const res = await fetch(`${baseUrl}/reports/export/id_invalido`);
     assert.strictEqual(res.status, 404);
+  });
+
+  test('POST /reports/productivity - Registra produtividade agrícola por área/talhão (RF21 / RF22)', async () => {
+    const badRes = await fetch(`${baseUrl}/reports/productivity`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plotLabel: '', currentCycleYield: -10 }),
+    });
+    assert.strictEqual(badRes.status, 400);
+
+    const createRes = await fetch(`${baseUrl}/reports/productivity`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        plotLabel: 'Talhão F',
+        currentCycleYield: 82.5,
+        previousCycleYield: 71.0,
+        crop: 'Soja',
+        year: 2026,
+      }),
+    });
+    assert.strictEqual(createRes.status, 201);
+    const created = await createRes.json();
+    assert.strictEqual(created.label, 'Talhão F');
+    assert.strictEqual(created.currentCycle, 82.5);
   });
 });
 

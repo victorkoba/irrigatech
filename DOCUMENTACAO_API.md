@@ -1,21 +1,22 @@
-# IrrigaTech — Manual de Referência da API REST
-Documentação Técnica de Integração, Contrato de Endpoints e Conexão de Banco de Dados
+# IrrigaTech — Manual de Referência da API REST (Versão 3.0 — Sprint 3 Final)
+
+Documentação Técnica de Integração, Catálogo Completo de Endpoints, Regras de Negócio e Modelagem Relacional PostgreSQL.
 
 ---
 
 ## 1. Sumário Executivo
 
-A **API REST do IrrigaTech** é a espinha dorsal de comunicação entre o aplicativo de gestão agrícola (Flutter) e o ecossistema de controle de pivôs, sensores de umidade de solo e atuadores de campo. 
+A **API REST do IrrigaTech** constitui o núcleo de processamento, automação agronômica, controle de permissões (RBAC) e ingestão de telemetria IoT da plataforma, conectando o aplicativo multiplataforma (**Flutter**) e os scripts de simulação/coleta IoT (**Python / ESP32**) ao banco de dados relacional (**PostgreSQL**).
 
-O sistema conta com **arquitetura de dupla resiliência**:
-1. **Modo Integrado PostgreSQL (DBeaver / Docker):** Conexão ativa via pool de conexões (`pg.Pool`) com persistência relacional transacional e integridade referencial.
-2. **Modo de Contingência (In-Memory Seguro):** Em caso de indisponibilidade momentânea da base de dados, o backend chaveia de forma transparente para estruturas em memória pré-populadas, garantindo **disponibilidade contínua de 100% (Zero Downtime)** para operadores em campo.
+A arquitetura opera em **Dupla Resiliência (Dual-Mode Backend)**:
+1. **Modo Integrado PostgreSQL (DBeaver / Docker / Cloud):** Persistência relacional transacional via pool de conexões (`pg.Pool`) com sistema nativo de **8 Migrations Automáticas (`001` a `008`)** executadas na inicialização.
+2. **Modo de Contingência (In-Memory Fallback):** Chaveamento automático e transparente em caso de indisponibilidade do banco local, mantendo 100% de paridade funcional e disponibilidade contínua (*Zero Downtime*).
 
 ---
 
 ## 2. Configuração e Execução
 
-### 1. Variáveis de Ambiente (`backend/.env`)
+### 2.1. Variáveis de Ambiente (`backend/.env`)
 
 ```env
 PORT=3000
@@ -34,562 +35,352 @@ DATABASE_URL=postgresql://postgres:postgrespassword@localhost:5432/irrigatech
 JWT_SECRET=irrigatech-dev-secret-troque-em-producao
 ```
 
-### 2. Comandos de Inicialização
+### 2.2. Comandos Principais
 
 ```bash
-# Navegar até a pasta backend
 cd backend
-
-# Instalar dependências
 npm install
-
-# Iniciar servidor em produção
-npm start
-
-# Iniciar servidor com auto-reload
-npm run dev
-
-# Executar bateria de testes automatizados com evidências
-npm test
-
-# Popular banco de dados PostgreSQL com dados realistas
-npm run seed
+npm run migrate   # Executa as 8 migrations versionadas no PostgreSQL
+npm run seed      # Popula dados iniciais
+npm run dev       # Inicia servidor com auto-reload na porta 3000
+npm start         # Inicia servidor em modo produção
+npm test          # Executa as 49 verificações automatizadas de integração
 ```
 
 ---
 
-## 3. Estrutura do Banco de Dados PostgreSQL (DBeaver)
+## 3. Modelagem do Banco de Dados PostgreSQL (15 Tabelas)
 
-O banco de dados relacional é estruturado em 8 tabelas principais, definidas em `backend/database/schema.sql`:
+O schema final da Sprint 3 (`backend/database/schema.sql` e migrations `001` a `008`) é composto por **15 tabelas relacionais**:
 
 ```mermaid
 erDiagram
-    users ||--o{ irrigation_events : monitors
-    sectors ||--o{ sensor_readings : records
-    sectors ||--o{ alerts : generates
-    sectors ||--o{ irrigation_events : triggers
-    automation_settings ||--|| sectors : coordinates
-    productivity_metrics }|--|| sectors : evaluates
-    weekly_consumption }|--|| sectors : measures
+    users ||--o{ irrigation_events : "aciona / audita"
+    sectors ||--o{ sensor_readings : "registra telemetria"
+    sectors ||--o{ iot_devices : "possui sensores/atuadores"
+    sectors ||--o{ alerts : "dispara alertas"
+    sectors ||--o{ irrigation_events : "executa irrigacao"
+    sectors ||--|| sector_monitoring_snapshots : "consolida janelas 1h/10m"
+    sectors ||--o{ weekly_consumption : "compara consumo semanal"
+    sectors ||--o{ productivity_metrics : "avalia safra"
+    automation_settings ||--o{ irrigation_schedules : "coordena agendamentos"
+    dashboard_hourly_snapshots }|--|| sensor_readings : "agrega media 1h"
+    monthly_consumption_history }|--|| sensor_readings : "consolida ROI mensal"
 
     users {
         int id PK
-        string name
-        string email UK
-        string password_hash
-        string role
-        timestamp created_at
+        varchar name
+        varchar email UK
+        varchar password_hash
+        varchar role "ADMIN | Operador"
+        timestamptz created_at
     }
 
     sectors {
-        string id PK
-        string name
-        string region
-        string crop
-        string status
+        varchar id PK
+        varchar name
+        varchar region
+        varchar crop
+        varchar status "irrigating | idle | error"
+        boolean is_enabled
+        numeric ideal_moisture
+        numeric min_moisture_trigger
+        numeric max_moisture_cutoff
         numeric flow_rate
+        numeric energy_consumption
         numeric moisture
         numeric temperature
-        string alert_message
+        numeric water_alert_threshold
+        numeric energy_alert_threshold
+        numeric temperature_alert_threshold
+        varchar alert_message
+        timestamptz last_activated_at
+        varchar activation_reason
+    }
+
+    iot_devices {
+        varchar id PK
+        varchar name
+        varchar device_type "SENSOR_SOLO | SENSOR_CLIMA | ATUADOR_VALVULA"
+        varchar model
+        varchar sector_id FK
+        varchar status "ONLINE | OFFLINE | FAILURE"
+        timestamptz last_communication
     }
 
     sensor_readings {
         bigint id PK
-        string sector_id FK
+        varchar sector_id FK
         numeric moisture
         numeric temperature
+        numeric air_humidity
         numeric precipitation
-        timestamp recorded_at
+        numeric water_consumption
+        numeric energy_consumption
+        numeric efficiency
+        timestamptz recorded_at
     }
 
     alerts {
-        string id PK
-        string sector_id FK
-        string title
+        varchar id PK
+        varchar sector_id FK
+        varchar title
         text description
-        string severity
+        varchar severity "critical | warning | info"
+        varchar metric_type
+        numeric water_value
+        numeric energy_value
+        numeric temperature_value
         boolean is_resolved
+        timestamptz created_at
     }
 
-    automation_settings {
+    irrigation_schedules {
+        varchar id PK
+        varchar scheduled_time
+        text sector_ids
+        varchar sectors_label
+        boolean is_active
+    }
+
+    irrigation_events {
         int id PK
-        boolean is_system_active
-        string operation_mode
-        numeric min_moisture_trigger
-        numeric max_moisture_cutoff
-        string next_irrigation_time
-        numeric daily_progress_pct
+        varchar sector_id FK
+        timestamptz start_time
+        timestamptz end_time
+        int duration_minutes
+        numeric water_volume_m3
+        varchar triggered_by
+    }
+
+    monthly_consumption_history {
+        int id PK
+        varchar month_key UK
+        varchar month_label
+        numeric water_consumed_m3
+        numeric energy_consumed_kwh
+        numeric water_tariff_brl
+        numeric energy_tariff_brl
+    }
+
+    productivity_metrics {
+        int id PK
+        varchar plot_label
+        numeric current_cycle_yield
+        numeric previous_cycle_yield
+        varchar crop
+        int year
+    }
+
+    weekly_consumption {
+        int id PK
+        varchar sector_name
+        numeric previous_week_m3
+        numeric current_week_m3
+        numeric variation_pct
+        boolean is_decrease
     }
 ```
 
-### Conexão via DBeaver
-1. Abra o **DBeaver**.
-2. Conexão: **PostgreSQL**.
-3. Parâmetros:
-   - **Host:** `localhost`
-   - **Porta:** `5432`
-   - **Banco:** `irrigatech`
-   - **Usuário:** `postgres`
-   - **Senha:** `postgrespassword`
-4. Execute o script `backend/database/schema.sql` e em seguida `backend/database/seeder.sql`.
-
 ---
 
-## 4. Catálogo Completo de Endpoints & Evidências Postman
+## 4. Catálogo Completo de Endpoints (28 Rotas)
 
-### 1. Diagnóstico do Sistema (Health Check)
+### 4.1. Diagnóstico do Sistema
 
 #### `GET /api/health`
-Retorna a saúde operacional do servidor, versão da API e o status da conexão ativa com o banco PostgreSQL.
-
-* **Evidência no Postman:**
-![Postman GET Health](docs/postman/postman_health.png)
-
-* **Especificação do Retorno:**
+Retorna o status operacional da API, versão e estado da conexão com o PostgreSQL.
+* **Retorno (`200 OK`):**
 ```json
 {
   "status": "online",
   "appName": "IrrigaTech Backend API",
   "version": "1.0.0",
   "database": {
-    "connected": false,
+    "connected": true,
     "type": "PostgreSQL",
     "host": "localhost",
     "database": "irrigatech",
     "dbeaverReady": true
-  }
+  },
+  "timestamp": "2026-11-29T14:00:00.000Z"
 }
 ```
 
 ---
 
-### 2. Autenticação e Gestão de Acesso
-
-#### `POST /api/auth/register`
-Realiza o cadastro de novos operadores agrícolas no sistema com validação de formato de e-mail e hash seguro da senha.
-
-* **Evidência no Postman:**
-![Postman POST Register](docs/postman/postman_register.png)
-
-* **Especificação do Retorno (201 Created):**
-```json
-{
-  "message": "Conta criada com sucesso.",
-  "user": {
-    "id": 3,
-    "name": "Operador",
-    "email": "operador@gmail.com",
-    "role": "operator"
-  }
-}
-```
-
-* **Respostas de Erro:**
-  - `400 Bad Request`: `{"error": "Preencha nome, e-mail e senha."}`
-  - `400 Bad Request`: `{"error": "E-mail inválido."}`
-  - `400 Bad Request`: `{"error": "A senha precisa ter pelo menos 6 caracteres."}`
-  - `409 Conflict`: `{"error": "Este e-mail já está cadastrado."}`
-
----
+### 4.2. Autenticação e Gestão de Usuários (RF13, RF20, RNF05, RN06)
 
 #### `POST /api/auth/login`
-Autentica o operador com validação criptográfica da senha via bcrypt e emissão de token JWT.
-
-* **Evidência no Postman:**
-![Postman POST Login](docs/postman/postman_login.png)
-
-* **Especificação do Retorno (200 OK):**
+Autentica um usuário cadastrado via `bcrypt` e emite token JWT válido por 7 dias.
+* **Body:** `{ "email": "victor@gmail.com", "password": "123456" }`
+* **Retorno (`200 OK`):**
 ```json
 {
   "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "user": {
-    "id": 3,
-    "name": "Operador",
-    "email": "operador@gmail.com",
-    "role": "operator"
+    "id": 1,
+    "name": "Victor Koba",
+    "email": "victor@gmail.com",
+    "role": "ADMIN"
   }
 }
 ```
+* **Erros:** `400 Bad Request` (campos vazios), `401 Unauthorized` (credenciais inválidas).
 
-* **Respostas de Erro:**
-  - `401 Unauthorized`: `{"error": "E-mail ou senha incorretos."}`
+#### `POST /api/auth/register`
+Cadastra um novo operador no sistema (acionado pelo perfil `ADMIN` na tela de Perfil).
+* **Body:** `{ "name": "Novo Operador", "email": "operador2@irrigatech.com", "password": "123456" }`
+* **Retorno (`201 Created`):** `{ "message": "Usuário cadastrado com sucesso.", "user": { "id": 3, "name": "Novo Operador", "email": "operador2@irrigatech.com", "role": "Operador" } }`
+* **Erros:** `400 Bad Request` (e-mail inválido ou senha < 6 caracteres), `409 Conflict` (e-mail duplicado).
+
+#### `GET /api/auth/users`
+Lista todos os usuários cadastrados, garantindo a separação de permissões (`ADMIN` único para `victor@gmail.com` e `Operador` para os demais).
 
 ---
 
-### 3. Dashboard Executivo e KPIs
+### 4.3. Dashboard Executivo e Snapshots Horários (RF09, RF10)
 
 #### `GET /api/dashboard/summary`
-Retorna um panorama consolidado da fazenda: status geral, agendamento de irrigação, indicadores-chave de desempenho (água, energia, eficiência) e lista de alertas ativos.
-
-* **Evidência no Postman:**
-![Postman GET Dashboard Summary](docs/postman/postman_dashboard.png)
-
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "isSystemActive": true,
-  "nextIrrigation": {
-    "time": "14:30",
-    "sectors": "Setores B e D (Milho)",
-    "dailyProgressPct": 65
-  },
-  "kpis": {
-    "waterConsumption": { "value": "1.2k", "unit": "m³/h", "trend": "-5% vs ontem" },
-    "energyConsumption": { "value": "450", "unit": "kWh", "trend": "+2% vs ontem" },
-    "efficiency": { "value": "94", "unit": "%", "trend": "Excelente" }
-  },
-  "criticalAlerts": [
-    {
-      "id": "alert_1",
-      "title": "Umidade baixa no Setor A",
-      "description": "Níveis abaixo de 15%. Irrigação de emergência recomendada.",
-      "severity": "critical"
-    }
-  ]
-}
-```
+Retorna o status geral do sistema, metadados institucionais do banco (`system_metadata` e `system_features`), próximo agendamento ativo, KPIs consolidados em janela de 1 hora (mantidos estáticos por 59 minutos em `dashboard_hourly_snapshots`) e alertas críticos ativos.
+* **Query opcional:** `?forceRefreshHourly=true` força o recálculo imediato do snapshot de 1 hora.
 
 ---
 
-### 4. Controle e Gestão de Setores
+### 4.4. Gestão e Controle de Setores Agrícolas (RF06, RF07, RF08, RF10, RF15, RN01, RN02, RN09)
 
 #### `GET /api/sectors`
-Lista todos os setores agrícolas da fazenda com status operacional (`irrigating`, `idle`, `error`), telemetria hídrica e mensagens de advertência.
-
-* **Evidência no Postman:**
-![Postman GET Sectors](docs/postman/postman_sectors.png)
-
-* **Especificação do Retorno (200 OK):**
-```json
-[
-  {
-    "id": "setor_a",
-    "name": "Setor A",
-    "region": "Norte",
-    "status": "irrigating",
-    "flowRate": 45,
-    "moisture": 45,
-    "temperature": 28
-  },
-  {
-    "id": "setor_c",
-    "name": "Setor C",
-    "region": "Sul",
-    "status": "error",
-    "flowRate": 0,
-    "moisture": 18,
-    "temperature": 31,
-    "alertMessage": "Vazamento Detectado"
-  }
-]
-```
-
----
+Lista todos os setores cadastrados com telemetria atual, parâmetros de umidade ideal/gatilho/corte, motivo do último acionamento e estado operacional (`irrigating`, `idle`, `error`).
 
 #### `POST /api/sectors`
-Cadastra um novo setor de irrigação no sistema (persistido no PostgreSQL).
-* **Campos Obrigatórios:** `name` (string) e `region` (string).
-* **Campos Opcionais:** `moisture` (numeric, default 50.0), `temperature` (numeric, default 25.0).
-
-* **Corpo da Requisição (Body):**
+Cadastra um novo setor agrícola.
+* **Body:**
 ```json
 {
   "name": "Setor F",
   "region": "Noroeste",
-  "moisture": 52.0,
-  "temperature": 24.5
+  "moisture": 48.0,
+  "idealMoisture": 60.0,
+  "minMoistureTrigger": 35.0,
+  "maxMoistureCutoff": 75.0,
+  "isEnabled": true
 }
 ```
+* **Retorno:** `201 Created`.
 
-* **Especificação do Retorno (201 Created):**
-```json
-{
-  "id": "setor_setor_f_1234",
-  "name": "Setor F",
-  "region": "Noroeste",
-  "status": "idle",
-  "flowRate": 0,
-  "moisture": 52,
-  "temperature": 24.5,
-  "alertMessage": null
-}
-```
+#### `PUT /api/sectors/:id`
+Atualiza nome, região e parâmetros agronômicos individuais do setor (`idealMoisture`, `minMoistureTrigger`, `maxMoistureCutoff`, `isEnabled`) e avalia automaticamente a regra de decisão (acionando a irrigação se `moisture < idealMoisture`).
 
----
+#### `PUT /api/sectors/:id/enabled`
+Ativa ou desativa a chave mestre Liga/Desliga do setor (`isEnabled`). Caso desativado enquanto irrigava, interrompe imediatamente a irrigação do setor.
 
 #### `POST /api/sectors/:id/toggle`
-Liga ou desliga a irrigação de um setor específico.  
-* **Regra de Segurança:** Setores em estado `error` (ex.: vazamento, pane mecânica) são estritamente bloqueados contra acionamento acidental.
-
-* **Evidência no Postman:**
-![Postman POST Toggle Sector](docs/postman/postman_toggle.png)
-
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "id": "setor_a",
-  "name": "Setor A",
-  "region": "Norte",
-  "status": "irrigating",
-  "flowRate": 40,
-  "moisture": 45,
-  "temperature": 28
-}
-```
-
----
+Aciona ou interrompe manualmente a irrigação de um setor específico (RF08). Bloqueia com `400 Bad Request` setores em estado `error` (RNF07). Registra o evento em `irrigation_events` (RF11, RNF14).
 
 #### `PUT /api/sectors/:id/flow-rate`
-Ajusta finamente a vazão hidráulica de um setor em operação.
+Calibra a vazão hidráulica (`m³/h`) do setor e reavalia os limiares de alerta de consumo hídrico.
 
-* **Evidência no Postman:**
-![Postman PUT Flow Rate](docs/postman/postman_flow_rate.png)
-
-* **Corpo da Requisição (Body):**
-```json
-{
-  "flowRate": 74.73
-}
-```
-
-* **Exemplo de Resposta (200 OK):**
-```json
-{
-  "id": "setor_a",
-  "name": "Setor A",
-  "region": "Norte",
-  "status": "irrigating",
-  "flowRate": 74.73309608540917,
-  "moisture": 45,
-  "temperature": 28
-}
-```
+#### `DELETE /api/sectors/:id`
+Exclui um setor agrícola e limpa seus registros dependentes de comparativo semanal e alertas.
 
 ---
 
-### 5. Automação e Parada de Emergência
+### 4.5. Automação Global, Segurança (Fail-Safe) e Múltiplos Agendamentos (RNF07)
+
+#### `GET /api/irrigation/settings`
+Retorna configurações globais de automação (`isSystemActive`, `operationMode`, `minMoistureTrigger`, `maxMoistureCutoff`).
 
 #### `POST /api/irrigation/emergency-stop`
-Protocolo de corte total de água:
-1. **Snapshot de Estado:** Salva o snapshot dos setores que estavam em operação ativa (`status = 'irrigating'`) e suas respectivas vazões hídricas (`flow_rate`) antes da interrupção.
-2. **Corte Total:** Desliga instantaneamente todos os setores em irrigação (`status: idle`, `flowRate: 0.0`) e desativa a operação global (`is_system_active = false`) por segurança.
-
-* **Evidência no Postman:**
-![Postman POST Emergency Stop](docs/postman/postman_emergency_stop.png)
-
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "message": "Parada de emergência executada.",
-  "isSystemActive": false,
-  "savedSectors": [
-    {
-      "id": "setor_a",
-      "flow_rate": 45.0
-    }
-  ]
-}
-```
-
----
+Executa parada total de emergência (*Fail-Safe*): salva um snapshot em memória dos setores que estavam irrigando e suas vazões, desliga todas as válvulas (`status = 'idle'`, `flowRate = 0`) e marca `isSystemActive = false`.
 
 #### `POST /api/irrigation/resume`
-Reativa os solenoides e circuitos de automação após normalização de emergência:
-1. **Restauração Inteligente:** Recupera os setores salvos no snapshot anterior e restabelece a irrigação (`status = 'irrigating'`) com suas vazões originais.
-2. **Sincronização de Status:** Atualiza `automation_settings.is_system_active = true` e notifica o painel. Caso nenhum setor estivesse ativo no momento do stop, reativa o setor primário por padrão.
-
-* **Exemplo de Resposta (200 OK):**
-```json
-{
-  "message": "Sistema reativado.",
-  "isSystemActive": true,
-  "restoredSectors": [
-    {
-      "id": "setor_a",
-      "flow_rate": 45.0
-    }
-  ]
-}
-```
-
-> [!NOTE]
-> **Reativação Automática por Acionamento Individual:** Caso o operador ative manualmente qualquer setor individualmente (via `POST /api/sectors/:id/toggle` ou Switch na interface) enquanto o sistema estiver em estado suspenso, o status geral do sistema é reativado imediatamente para `SISTEMA ATIVO`, garantindo total consistência na Dashboard.
-
----
+Reativa o sistema após parada de emergência, restaurando fielmente os setores e vazões salvos no snapshot anterior.
 
 #### `PUT /api/irrigation/mode`
-Alterna a inteligência do sistema entre controle autônomo baseado em sensores (`Automático`) ou acionamento pelo operador (`Manual`).
-
-* **Evidência no Postman:**
-![Postman PUT Mode](docs/postman/postman_mode.png)
-
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "operationMode": "Manual"
-}
-```
-
----
+Alterna o modo de operação entre `"Automático"` e `"Manual"` (rejeita outros valores com `400 Bad Request`).
 
 #### `PUT /api/irrigation/parameters`
-Configura os gatilhos agronômicos de umidade do solo: corte mínimo para ligar e teto máximo de saturação para corte.
+Atualiza os limiares globais de umidade mínima e máxima.
 
-* **Evidência no Postman:**
-![Postman PUT Parameters](docs/postman/postman_parameters.png)
+#### `GET /api/irrigation/schedule` & `PUT /api/irrigation/schedule`
+Consulta e atualiza o agendamento principal exibido no banner da Dashboard.
 
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "minMoistureTrigger": 30,
-  "maxMoistureCutoff": 90
-}
-```
+#### `GET /api/irrigation/schedules`
+Lista todos os agendamentos múltiplos cadastrados na tabela `irrigation_schedules`.
 
----
+#### `POST /api/irrigation/schedules`
+Cria um novo agendamento programado (para todos os setores `["ALL"]` ou setores específicos).
 
-#### `GET /api/irrigation/schedule`
-Retorna a programação da próxima irrigação gravada no banco de dados relacional na tabela `automation_settings`.
+#### `PUT /api/irrigation/schedules/:id`
+Edita horário, setores vinculados e estado de um agendamento existente.
 
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "time": "14:30",
-  "sectors": "Setores B e D (Milho)",
-  "dailyProgressPct": 65.0
-}
-```
+#### `PUT /api/irrigation/schedules/:id/toggle`
+Ativa ou desativa um agendamento específico sem excluí-lo.
+
+#### `DELETE /api/irrigation/schedules/:id`
+Exclui um agendamento da tabela `irrigation_schedules`.
 
 ---
 
-#### `PUT /api/irrigation/schedule`
-Atualiza a programação da próxima irrigação diretamente no PostgreSQL, refletindo em tempo real tanto no banner da Dashboard quanto na aba de Controle.
+### 4.6. Monitoramento IoT, Validação Física (RNF04/RN05), Chuva (RN04) e Dispositivos (RF01–RF05, RF14, RF18, RF19)
 
-* **Payload de Envio (JSON):**
-```json
-{
-  "time": "16:45",
-  "sectors": "Setores A e B (Milho)",
-  "dailyProgressPct": 80.0
-}
-```
+#### `GET /api/monitoring/sector-summary/:sectorId`
+Retorna os indicadores agregados por janela de tempo (`moisture1h` e `energy1h` calculados de 1 em 1 hora; `temperature10m` e `precipitation10m` calculados de 10 em 10 minutos), gráfico horário de colunas (`hourlyChart`) e histórico completo do dia (`fullDayHistory`).
 
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "message": "Agendamento de irrigação atualizado com sucesso",
-  "schedule": {
-    "time": "16:45",
-    "sectors": "Setores A e B (Milho)",
-    "dailyProgressPct": 80.0
-  }
-}
-```
+#### `GET /api/monitoring/readings/:sectorId`
+Retorna a série temporal de leituras do setor (`moisture`, `temperature`, `airHumidity`, `precipitation`, `waterConsumption`, `energyConsumption`, `efficiency`).
 
----
+#### `GET /api/monitoring/weekly-comparison`
+Retorna o balanço comparativo semanal de consumo de água (`m³`) de cada setor ativo.
 
-### 6. Gestão e Manipulação de Alertas no Banco de Dados
+#### `POST /api/monitoring/readings`
+Endpoint de ingestão de telemetria IoT (utilizado pelos sensores ESP32 e pelo script `scripts/populate_telemetry.py`).
+* **Validação de Confiabilidade (RNF04 / RN05):** Rejeita com `400 Bad Request` qualquer leitura fora da faixa física possível:
+  * `moisture` fora de `0% a 100%`
+  * `temperature` fora de `-20°C a 70°C`
+  * `airHumidity` fora de `0% a 100%`
+  * `precipitation < 0`
+* **Suspensão Automática por Precipitação (RN04 / RF04):** Quando `precipitation >= 10.0 mm`, suspende automaticamente a irrigação ativa no setor e registra o motivo `Suspenso automaticamente por precipitação suficiente [RN04]`.
+* **Avaliação de Alertas:** Caso `waterConsumption >= 80`, `energyConsumption >= 100` ou `temperature >= 35`, gera alerta automático na tabela `alerts`; caso os valores normalizem, resolve o alerta automaticamente.
 
-Os alertas operacionais e críticos da fazenda são gravados e manipulados de forma relacional na tabela `alerts` do PostgreSQL, garantindo rastreabilidade, histórico de auditoria e resolução em tempo real.
+#### `POST /api/monitoring/seed-history` & `DELETE /api/monitoring/clear`
+Endpoints administrativos utilizados pelos scripts Python (`populate_telemetry.py` e `clear_telemetry.py`) para popular o histórico inicial de 24h ou limpar a telemetria para testes limpos.
 
-#### `GET /api/alerts`
-Retorna a lista de alertas ativos do banco de dados (por padrão `is_resolved = false`). Permite o parâmetro opcional `?all=true` para auditoria histórica de alertas já resolvidos.
+#### `GET /api/monitoring/devices`
+Lista todos os dispositivos IoT cadastrados (`iot_devices`) e retorna separadamente a lista `failedDevices` contendo sensores/atuadores com falha ou sem comunicação há mais de 30 minutos (RF14 e RF19).
 
-* **Especificação do Retorno (200 OK):**
-```json
-[
-  {
-    "id": "alert_1",
-    "sectorId": "setor_a",
-    "title": "Umidade baixa no Setor A",
-    "description": "Níveis abaixo de 15%. Irrigação de emergência recomendada.",
-    "severity": "critical",
-    "isResolved": false,
-    "createdAt": "2026-10-27T22:00:00.000Z",
-    "timestamp": "2026-10-27T22:00:00.000Z"
-  }
-]
-```
+#### `POST /api/monitoring/devices` & `DELETE /api/monitoring/devices/:id`
+Cadastra novos sensores/microcontroladores/atuadores vinculados a um setor (RF14) ou remove dispositivos.
 
 ---
 
-#### `POST /api/alerts`
-Grava um novo alerta no banco de dados emitido por rotinas de telemetria IoT ou operadores de campo.
+### 4.7. Relatórios Gerenciais, Produtividade (RF21/RF22), Indicadores Ambientais (RF24) e Exportação (RF23)
 
-* **Payload de Envio (JSON):**
-```json
-{
-  "title": "Pressão irregular na linha mestre",
-  "description": "Sensor de pressão indicou queda súbita no Setor B.",
-  "severity": "warning",
-  "sectorId": "setor_b"
-}
-```
+#### `GET /api/reports/overview`
+Retorna o panorama completo de inteligência agronômica e financeira resgatado do banco (`monthly_consumption_history`, `irrigation_events`, `productivity_metrics`):
+* `summary`: Economia percentual e volumétrica de água (`m³`) e energia (`kWh`), tarifas aplicadas (`R$ 3,85/m³` e `R$ 0,78/kWh`) e **ROI / Economia Financeira Mensal em R$** comparada ao mês anterior.
+* `monthlySavingsChart`: Série histórica mês a mês (`Abr/26` a `Out/26`) com economia de água, energia e retorno financeiro total em R$.
+* `activationEvents`: Log auditável dos acionamentos de irrigação com data/hora, setor, vazão e origem (RF11, RF17, RNF14).
+* `productivity`: Comparativo de produtividade por talhão em `sacas/ha` (RF22).
+* `compliance`: Indicadores de conformidade ambiental e meta de redução hídrica (RF24, RNF17).
 
-* **Especificação do Retorno (201 Created):**
-```json
-{
-  "id": "alert_1793150215399_952",
-  "sectorId": "setor_b",
-  "title": "Pressão irregular na linha mestre",
-  "description": "Sensor de pressão indicou queda súbita no Setor B.",
-  "severity": "warning",
-  "isResolved": false,
-  "createdAt": "2026-10-27T22:15:00.000Z",
-  "timestamp": "2026-10-27T22:15:00.000Z"
-}
-```
+#### `POST /api/reports/productivity`
+Registra novos dados de produtividade agrícola por área/talhão e safra (`plotLabel`, `currentCycleYield`, `previousCycleYield`, `crop`, `year`), atendendo ao **RF21**.
+
+#### `GET /api/reports/export-pdf/monthly-savings`
+Gera e faz download de um arquivo **PDF vetorial (`%PDF-1.4`)** contendo o gráfico de barras de Economia Financeira Mensal em R$ e a tabela analítica de consumo e ROI (RF23).
+
+#### `GET /api/reports/export/:id?format=csv|xlsx`
+Exporta os relatórios analíticos reais do banco de dados (`water_report`, `events_report`, `energy_report`) nos formatos **CSV** ou **XLSX (Excel SpreadsheetML)** (RF16, RF17, RF23).
 
 ---
 
-#### `PUT /api/alerts/:id/resolve`
-Marca o alerta como resolvido no banco de dados (`is_resolved = true`), atualizando o status na base relacional e retirando-o automaticamente do badge de pendências e da lista de alertas críticos do Dashboard.
+### 4.8. Gestão Relacional de Alertas
 
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "message": "Alerta resolvido com sucesso",
-  "alert": {
-    "id": "alert_1",
-    "sectorId": "setor_a",
-    "title": "Umidade baixa no Setor A",
-    "description": "Níveis abaixo de 15%. Irrigação de emergência recomendada.",
-    "severity": "critical",
-    "isResolved": true,
-    "createdAt": "2026-10-27T22:00:00.000Z",
-    "timestamp": "2026-10-27T22:00:00.000Z"
-  }
-}
-```
+* `GET /api/alerts`: Lista alertas ativos (`?all=true` inclui resolvidos).
+* `POST /api/alerts`: Cria um novo alerta operacional (`201 Created`).
+* `PUT /api/alerts/:id/resolve`: Marca um alerta como resolvido (`is_resolved = true`).
+* `DELETE /api/alerts/:id`: Exclui um alerta do banco de dados.
 
 ---
-
-#### `DELETE /api/alerts/:id`
-Exclui fisicamente o registro do alerta da tabela relacional `alerts` no PostgreSQL.
-
-* **Especificação do Retorno (200 OK):**
-```json
-{
-  "message": "Alerta removido com sucesso",
-  "id": "alert_1"
-}
-```
-
----
-
-## 5. Tratamento Padronizado de Erros
-
-A API adota rigorosamente as convenções HTTP RFC 7231 e formata todas as mensagens de erro em JSON:
-
-| Código | Significado | Situação Típica |
-|:---|:---|:---|
-| `200 OK` | Sucesso | Consulta, atualização ou ação executada |
-| `201 Created` | Criado | Novo usuário registrado ou leitura de sensor ingerida |
-| `400 Bad Request` | Erro de Validação | Falta de campos obrigatórios, formato inválido, acionamento de setor em erro |
-| `401 Unauthorized` | Não Autenticado | E-mail ou senha inválidos |
-| `404 Not Found` | Não Encontrado | Rota inexistente ou ID de recurso inválido |
-| `409 Conflict` | Conflito | Tentativa de cadastro de e-mail já existente |
-| `500 Server Error` | Erro Interno | Falha inesperada de infraestrutura |
-
----
-*IrrigaTech — Tecnologia e Inteligência Sustentável para o Agronegócio.*
+*IrrigaTech — Documentação Oficial da API REST (Sprint 3 Final).*

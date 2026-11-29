@@ -1,186 +1,152 @@
-# IrrigaTech — Sistema Inteligente de Irrigação Agrícola
+# IrrigaTech — Sistema Inteligente de Irrigação e Automação Agrícola (MVP Final — Sprint 3)
 
-Plataforma integrada de Internet das Coisas (IoT), automação de pivôs de irrigação, telemetria de umidade de solo e inteligência sustentável para o agronegócio.
+Plataforma integrada de **Internet das Coisas (IoT)**, automação de pivôs e válvulas por setor, telemetria em tempo real (solo, clima, água e energia), inteligência financeira de **Retorno sobre Investimento (ROI em R$)** e exportação auditável (**PDF, XLSX e CSV**) para o agronegócio sustentável.
+
+> **Origem da Demanda:** Projeto desenvolvido no âmbito da **Plataforma SAGA SENAI de Inovação** (Demanda ID `11889` — **AGRO TECH GOIÁS / GO**) pelo Curso Superior de Tecnologia em Análise e Desenvolvimento de Sistemas (ADS) da **Faculdade de Tecnologia SENAI Félix Guisard (Taubaté/SP)**.
+
+---
+
+## 1. Arquitetura da Solução (4 Camadas Integradas)
+
+1. **Banco de Dados Relacional (`PostgreSQL 14+`):** Estruturado em **15 tabelas relacionais** (`backend/database/schema.sql`) com pipeline autônomo de **8 Migrations Versionadas (`001` a `008`)** executadas automaticamente na inicialização.
+2. **Back-End de Automação e BI (`Node.js / Express`):** API REST na porta `3000` com **28 endpoints**, validação de faixa física de sensores (`RNF04`), suspensão automática por precipitação (`RN04`), protocolo *Fail-Safe* de Parada de Emergência com snapshot e arquitetura de **Dupla Resiliência** (*PostgreSQL + Fallback In-Memory com Zero Downtime*).
+3. **Telemetria e Simulação IoT (`Python 3 / ESP32`):** Scripts (`scripts/populate_telemetry.py` e `scripts/clear_telemetry.py`) que simulam nós sensores enviando leituras contínuas de umidade do solo, temperatura, umidade do ar, precipitação, consumo de água e energia elétrica.
+4. **Front-End Multiplataforma (`Flutter 3.13+`):** Aplicativo responsivo compatível com **Google Chrome (Web)**, **Android** e **Windows Desktop**, organizado em 5 módulos: **Dashboard**, **Controle**, **Monitoramento**, **Relatórios** e **Perfil (RBAC)**.
 
 ---
 
-## Como Executar a Aplicação Completa
-
-A solução é composta por **três camadas integradas**:
-1. **Banco de Dados Relacional:** PostgreSQL 14+ (Docker ou instalação local na porta `5432`).
-2. **Back-end de Automação:** API REST em Node.js / Express na porta `3000`.
-3. **Front-end Responsivo:** Aplicativo em Flutter (Web Chrome, Mobile Android e Desktop).
-
----
+## 2. Como Executar a Aplicação Completa
 
 ### Pré-requisitos
-* [Node.js](https://nodejs.org/) (versão 18.x ou superior) e `npm`
-* [Flutter SDK](https://docs.flutter.dev/get-started/install) (versão 3.13.3 ou superior)
-* [Docker Desktop](https://www.docker.com/) *(opcional, recomendado para subir o PostgreSQL em 1 clique)* ou PostgreSQL local na porta 5432
-* [Git](https://git-scm.com/)
-* Navegador **Google Chrome** (para execução Web) ou **Emulador Android / VS Code**
+* [Node.js](https://nodejs.org/) (v18.x ou superior) e `npm`
+* [Flutter SDK](https://docs.flutter.dev/get-started/install) (v3.13.3 ou superior)
+* [Docker Desktop](https://www.docker.com/) ou **PostgreSQL 14+** local na porta `5432` *(opcional graças ao modo In-Memory Fallback)*
+* [Python 3.8+](https://www.python.org/) *(para executar os scripts de simulação de telemetria IoT)*
 
 ---
 
-### 1. Inicializar o Banco de Dados e Migrations
-
-Abra um terminal no diretório do projeto:
+### Passo 1 — Inicializar o Banco de Dados e Migrations
 
 ```bash
-# 1. Navegue até a pasta do backend
+# 1. Entre na pasta do backend
 cd backend
 
-# 2. Suba o container PostgreSQL (caso utilize Docker)
+# 2. Suba o container PostgreSQL via Docker (opcional)
 docker compose up -d
 
-# 3. Instale as dependências do backend
+# 3. Instale as dependências do Node.js
 npm install
 
-# 4. Execute as migrations para provisionar tabelas e dados iniciais
+# 4. Execute as 8 migrations para criar/atualizar as 15 tabelas e dados iniciais
 npm run migrate
 ```
 
-> **Nota de Resiliência:** O backend possui arquitetura de dupla resiliência: caso o PostgreSQL não esteja rodando, ele chaveia automaticamente para o modo em memória (*in-memory fallback*), permitindo testar o app mesmo sem banco ativo. Com o PostgreSQL ativo, as migrations são verificadas e aplicadas automaticamente na inicialização.
-
 ---
 
-### 2. Executar e Testar o Back-end
+### Passo 2 — Iniciar e Testar o Back-End (API REST)
 
 No diretório `backend`:
-
 ```bash
-# Iniciar a API em modo desenvolvimento (auto-reload)
+# Iniciar a API em modo desenvolvimento (auto-reload na porta 3000)
 npm run dev
 
-# Ou em modo produção
+# Ou iniciar em modo produção
 npm start
 
-# Executar a bateria de testes automatizados de integração (25 testes)
+# Executar a suíte de 49 testes automatizados de integração da API
 npm test
 ```
-
-* API REST ativa em: **`http://localhost:3000`**
-* Health Check: **`http://localhost:3000/api/health`**
+* **URL Base da API:** `http://localhost:3000/api`
+* **Health Check:** `http://localhost:3000/api/health`
 
 ---
 
-### 3. Executar e Testar o Front-end (Flutter)
+### Passo 3 — Executar o Simulador Python de Telemetria IoT (Opcional)
 
-Abra outro terminal na raiz do projeto (`irrigatech`):
-
+Em outro terminal na raiz do projeto (`irrigatech`):
 ```bash
-# 1. Instalar as dependências do Flutter
+# Popula o histórico inicial de 24h e envia novas leituras a cada 5 segundos
+python scripts/populate_telemetry.py
+
+# Ou executa apenas 1 ciclo de ingestão:
+python scripts/populate_telemetry.py --once
+
+# Para limpar toda a telemetria do banco:
+python scripts/clear_telemetry.py
+```
+
+---
+
+### Passo 4 — Executar e Testar o Front-End (Flutter)
+
+Em outro terminal na raiz do projeto (`irrigatech`):
+```bash
+# 1. Instalar dependências do Flutter
 flutter pub get
 
-# 2. Executar os testes automatizados da interface e modelos (24 testes)
+# 2. Executar a suíte de 29 testes automatizados (Modelos, Serviços e Widgets)
 flutter test
 
-# 3. Executar o aplicativo no Google Chrome
+# 3. Executar o aplicativo no Google Chrome (Web)
 flutter run -d chrome
 
-# Ou em dispositivo Android
+# Ou no Windows Desktop / Android:
+# flutter run -d windows
 # flutter run -d android
 ```
 
 ---
 
-### Credenciais Padrão de Acesso
+## 3. Credenciais de Acesso e Controle de Permissões (RBAC)
 
-Ao abrir a tela de Login no aplicativo ou autenticar via API (`POST /api/auth/login`):
-* **E-mail:** `operador@irrigatech.com`
-* **Senha:** `123456`
-* *Ou cadastre uma nova conta diretamente na tela de Registro do aplicativo!*
+O sistema separa os níveis de acesso no banco de dados entre **ADMIN (Master Único)** e **Operador**:
 
----
-
-### Documentação Técnica e Entregáveis
-
-Os manuais de engenharia, especificações técnicas e evidências de testes estão disponíveis em formato Markdown no repositório:
-
-| Documento | Formato | Descrição |
-|:---|:---:|:---|
-| **Manual da API REST** | [MD](./DOCUMENTACAO_API.md) | Catálogo de endpoints, contratos JSON e especificações de integração |
-| **Evidências de Testes** | [MD](./EVIDENCIAS_TESTES.md) | Relatório de 49 testes automatizados (unitários, integração e widgets) |
-| **Registro de Engenharia** | [MD](./REGISTRO_DIFICULDADES_DECISOES.md) | Dificuldades enfrentadas, decisões de arquitetura e mudanças de escopo |
-
-> **Nota:** As versões compiladas em PDF para entrega executiva e as capturas de evidências em imagem são armazenadas externamente na pasta `Documents/irrigatech_entregaveis` e nos downloads locais (`irrigatech_database.sql`).
+| Perfil | E-mail | Senha | Permissões |
+| :--- | :--- | :---: | :--- |
+| **ADMIN (Master)** | `victor@gmail.com` | `123456` | Acesso total + **Cadastro e listagem de novos operadores na aba Perfil** |
+| **Operador** | `operador@irrigatech.com` | `123456` | Monitoramento, controle de setores, agendamentos, parada de emergência e relatórios |
 
 ---
 
-## Sobre o projeto
+## 4. Entregáveis Oficiais e Documentação Técnica (Sprint 3 Final)
 
-A IrrigaTech é um **Sistema Inteligente para o Agronegócio**, uma solução de automação e monitoramento inteligente da irrigação agrícola, desenvolvida para reduzir o desperdício de água e energia, melhorar a produtividade e facilitar o gerenciamento das propriedades rurais.
+Todos os documentos exigidos nas Sprints 1, 2 e 3 estão versionados no repositório e sincronizados no Google Drive do projeto:
 
-A proposta combina **Internet das Coisas (IoT), sensores, automação, conectividade em campo, computação em nuvem e aplicativo mobile** para transformar o processo de irrigação manual em um sistema baseado em dados e decisões automatizadas.
-
-## Problema
-
-A utilização de sistemas de irrigação manuais no agronegócio pode gerar:
-
-* Alto consumo de água;
-* Desperdício de energia elétrica;
-* Custos operacionais elevados;
-* Baixa precisão no manejo da irrigação;
-* Dependência de intervenções manuais;
-* Dificuldade de acompanhamento das condições do solo e do clima;
-* Falta de dados históricos para análise de desempenho;
-* Dificuldade na mensuração dos resultados de produtividade e economia.
-
-## Solução
-
-O projeto propõe um sistema capaz de **monitorar as condições da área agrícola em tempo real e automatizar o processo de irrigação** de acordo com os dados coletados.
-
-Sensores instalados no campo serão responsáveis pela coleta de informações como **umidade do solo, temperatura, umidade relativa do ar e precipitação**. Esses dados serão processados pelo sistema para determinar a necessidade de irrigação.
-
-Visando sempre reduzir a necessidade de intervenção humana e falhas do processo manual.
-
-O produtor também poderá acompanhar as informações e controlar o sistema remotamente por meio de um **aplicativo mobile**, permitindo maior praticidade e controle da operação.
-
-## Etapas Operacionais
-
-1. **Coleta:** sensores captam informações do solo e das condições climáticas.
-2. **Transmissão:** os dados são enviados ao sistema por meio da conectividade disponível no campo.
-3. **Processamento:** o backend analisa os dados recebidos e consulta parâmetros agronômicos.
-4. **Automação:** o sistema determina a necessidade de irrigação e aciona/desliga as válvulas.
-5. **Monitoramento:** o produtor acompanha as informações e alertas pelo aplicativo.
-6. **Relatórios:** o sistema registra dados históricos e apresenta indicadores de consumo e desempenho.
-
-## Relatórios e Indicadores
-
-O sistema permite a geração de relatórios automáticos para facilitar a análise dos resultados:
-
-* Consumo de água em m³;
-* Economia percentual de água;
-* Consumo de energia em kWh;
-* Economia percentual de energia;
-* Tempo de funcionamento da irrigação;
-* Histórico de acionamentos e paradas de segurança;
-* Condições de umidade do solo por setor;
-* Evolução da produtividade (sacas/ha).
-
-## Usuários e Stakeholders
-
-### Usuários principais
-**Produtores rurais e gestores de propriedades agrícolas** responsáveis pelo acompanhamento e gerenciamento da irrigação.
-
-### Usuários secundários e stakeholders
-* Equipe técnica e operacional de campo;
-* Gestores corporativos do agronegócio;
-* Órgãos de certificação ambiental;
-* Instituições financeiras para crédito rural verde.
-
-## Equipe
-
-| Nº | Integrante |
-| -: | :--- |
-| 01 | Enrico Augusto Pereira Naba |
-| 02 | João Gustavo Mota Ramos |
-| 03 | João Pedro da Cunha Machado |
-| 04 | Rodrigo Santos Graça |
-| 05 | Victor Luiz Koba Batista |
-| 06 | Vitório Fraga Motta |
+| Entregável da Sprint 3 | Arquivo no Repositório | Descrição |
+| :--- | :---: | :--- |
+| **ERS Final (Versão 3.0)** | [DOCUMENTO_ERS_FINAL.md](./DOCUMENTO_ERS_FINAL.md) | Especificação completa (24 RFs, 17 RNFs, 13 RNs), 15 tabelas e diagramas UML/DER atualizados |
+| **Documentação da API REST** | [DOCUMENTACAO_API.md](./DOCUMENTACAO_API.md) | Catálogo técnico dos 28 endpoints REST, payloads JSON, códigos HTTP e DER |
+| **Relatório e Evidências de Testes** | [EVIDENCIAS_TESTES.md](./EVIDENCIAS_TESTES.md) | Resultado das **78 verificações automatizadas** (49 Backend + 29 Frontend — 100% aprovadas) e validação dos 17 RNFs |
+| **Matriz de Rastreabilidade (UCs)** | [MATRIZ_RASTREABILIDADE_FINAL.md](./MATRIZ_RASTREABILIDADE_FINAL.md) | Integração das Unidades Curriculares com requisitos, código-fonte e testes |
+| **Manual de Instalação e Execução** | [MANUAL_INSTALACAO_EXECUCAO.md](./MANUAL_INSTALACAO_EXECUCAO.md) | Guia passo a passo de instalação, banco PostgreSQL/Docker, scripts Python e execução |
+| **Backlog Final do Produto** | [BACKLOG_FINAL.md](./BACKLOG_FINAL.md) | Itens concluídos (Sprints 1–3), itens retirados/adaptados com justificativa e backlog futuro |
+| **Limitações e Propostas de Evolução** | [REGISTRO_LIMITACOES_EVOLUCAO.md](./REGISTRO_LIMITACOES_EVOLUCAO.md) | Limitações técnicas do MVP e roadmap de evolução para produção (LoRaWAN, MQTT, IA, Multi-Tenant) |
+| **Registro de Dificuldades e Decisões** | [REGISTRO_DIFICULDADES_DECISOES.md](./REGISTRO_DIFICULDADES_DECISOES.md) | Histórico de engenharia, decisões arquiteturais e lições aprendidas |
+| **Apresentação da Mostra** | [APRESENTACAO_MOSTRA.md](./APRESENTACAO_MOSTRA.md) | Estrutura de 12 slides, pitch executivo e roteiro de demonstração ao vivo para a Mostra |
+| **Participação Individual** | [EVIDENCIAS_PARTICIPACAO_INDIVIDUAL.md](./EVIDENCIAS_PARTICIPACAO_INDIVIDUAL.md) | Detalhamento das entregas, módulos e commits de cada integrante nas Sprints 1, 2 e 3 |
+| **Banco de Dados Consolidado (SQL)** | [backend/database/schema.sql](./backend/database/schema.sql) | DDL + Seed completo das 15 tabelas relacionais compatível com DBeaver, pgAdmin e psql |
 
 ---
 
-**IrrigaTech / AgroFlow**
-*Tecnologia aplicada para uma irrigação mais inteligente, eficiente e sustentável.*
+## 5. Resumo das Funcionalidades Implementadas
+
+* **Dashboard Executivo:** Status geral (`ATIVO`/`SUSPENSO`), próxima irrigação agendada, cards de média consolidada de **1 em 1 hora** (estáticos por 59 minutos via `dashboard_hourly_snapshots`) e alertas críticos gerados exclusivamente quando algum setor ultrapassa limites reais de água (`>= 80 m³/h`), energia (`>= 100 kWh`) ou temperatura (`>= 35°C`).
+* **Controle Agronômico por Setor & Fail-Safe:** Cadastro, edição e exclusão de setores; configuração individual de umidade ideal, gatilho mínimo e corte máximo; acionamento automático imediato quando `umidade < ideal`; suspensão automática sob precipitação suficiente (`>= 10 mm`, `RN04`); bloqueio de setores com vazamento (`Setor C`); **Parada de Emergência** com snapshot e restauração dos setores ativos; CRUD de múltiplos agendamentos (`irrigation_schedules`).
+* **Monitoramento IoT em Janelas de 1h e 10min:** Médias de 1 hora para Umidade do Solo e Consumo de Energia; médias de 10 minutos para Temperatura e Precipitação; gráfico horário em colunas; modal **Ver Todo o Histórico do Dia**; gerenciamento de dispositivos IoT e detecção de falhas (`RF14`, `RF19`); filtragem de leituras fora da faixa física (`RNF04`).
+* **Relatórios Financeiros (ROI em R$) e Exportação:** Histórico mensal (`Abr/26` a `Out/26`) com cálculo real de economia hídrica (`R$ 3,85/m³`) e energética (`R$ 0,78/kWh`), log de eventos de acionamento, comparativo de produtividade (`sacas/ha`) e download nativo em **PDF Vetorial**, **XLSX (Excel)** e **CSV**.
+
+---
+
+## 6. Equipe de Desenvolvimento
+
+| Nº | Integrante | Papel Principal |
+| -: | :--- | :--- |
+| 01 | **Enrico Augusto Pereira Naba** | Engenharia de Requisitos, ERS & Backlog |
+| 02 | **João Gustavo Mota Ramos** | Modelagem UML, Fluxos de RFs, Prototipação & Matriz de UCs |
+| 03 | **João Pedro da Cunha Machado** | Ciência de Dados, Scripts Python IoT & Modelagem de ROI |
+| 04 | **Rodrigo Santos Graça** | Front-End Flutter, Gráficos & Responsividade |
+| 05 | **Victor Luiz Koba Batista** | Arquitetura Full-Stack, Back-End Node.js, PostgreSQL & Testes Automatizados |
+| 06 | **Vitório Fraga Motta** | Automação, Regras de Negócio, QA & Documentação de Implantação |
+
+---
+**IrrigaTech** — *Tecnologia aplicada para uma irrigação mais inteligente, eficiente e sustentável.*

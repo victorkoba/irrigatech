@@ -102,7 +102,7 @@ function formatSectorRow(s) {
  * com base na umidade ideal, nos parâmetros de automação do setor e na temperatura.
  * Se acionada, grava o evento em `irrigation_events` para exibição nos Relatórios.
  */
-async function evaluateSectorAutomationDb(sectorRow) {
+async function evaluateSectorAutomationDb(sectorRow, precipitation = 0.0) {
   if (!sectorRow || sectorRow.status === 'error') return sectorRow;
 
   const isEnabled = sectorRow.is_enabled !== undefined ? Boolean(sectorRow.is_enabled) : true;
@@ -111,6 +111,21 @@ async function evaluateSectorAutomationDb(sectorRow) {
   const idealMoisture = parseFloat(sectorRow.ideal_moisture ?? 60.0);
   const minTrigger = parseFloat(sectorRow.min_moisture_trigger ?? 35.0);
   const maxCutoff = parseFloat(sectorRow.max_moisture_cutoff ?? 75.0);
+  const precip = parseFloat(precipitation ?? 0.0);
+
+  // RN04: Quando houver precipitação suficiente (>= 10 mm), o acionamento automático é impedido ou suspenso
+  if (precip >= 10.0) {
+    if (sectorRow.status === 'irrigating') {
+      const upd = await db.query(
+        `UPDATE sectors
+         SET status = 'idle', flow_rate = 0, activation_reason = $1, updated_at = NOW()
+         WHERE id = $2 RETURNING *`,
+        [`Suspenso automaticamente por precipitação suficiente (${precip.toFixed(1)} mm) [RN04]`, sectorRow.id]
+      );
+      return upd.rows[0] || sectorRow;
+    }
+    return sectorRow;
+  }
 
   // Se o setor estiver desativado na chave Liga/Desliga, não aciona irrigação
   if (!isEnabled) {
@@ -176,7 +191,62 @@ async function evaluateSectorAutomationDb(sectorRow) {
   return sectorRow;
 }
 
+function evaluateSectorAutomationFallback(sector, precipitation = 0.0) {
+  if (!sector || sector.status === 'error') return sector;
+  const isEnabled = sector.isEnabled !== undefined ? Boolean(sector.isEnabled) : true;
+  const moisture = parseFloat(sector.moisture ?? 50.0);
+  const temperature = parseFloat(sector.temperature ?? 25.0);
+  const idealMoisture = parseFloat(sector.idealMoisture ?? 60.0);
+  const minTrigger = parseFloat(sector.minMoistureTrigger ?? 35.0);
+  const maxCutoff = parseFloat(sector.maxMoistureCutoff ?? 75.0);
+  const precip = parseFloat(precipitation ?? 0.0);
+
+  // RN04: Quando houver precipitação suficiente (>= 10 mm), suspende ou impede irrigação automática
+  if (precip >= 10.0) {
+    if (sector.status === 'irrigating') {
+      sector.status = 'idle';
+      sector.flowRate = 0.0;
+      sector.activationReason = `Suspenso automaticamente por precipitação suficiente (${precip.toFixed(1)} mm) [RN04]`;
+    }
+    return sector;
+  }
+
+  if (!isEnabled) {
+    if (sector.status === 'irrigating') {
+      sector.status = 'idle';
+      sector.flowRate = 0.0;
+      sector.activationReason = null;
+    }
+    return sector;
+  }
+
+  const isMoistureLow = moisture < idealMoisture || moisture <= minTrigger;
+  const isTempHigh = temperature >= 32.0;
+
+  if (isMoistureLow || isTempHigh) {
+    let reason = '';
+    if (isMoistureLow && isTempHigh) {
+      reason = `Automático: Umidade (${moisture.toFixed(0)}% < ideal ${idealMoisture.toFixed(0)}%) e Temp. alta (${temperature.toFixed(1)}°C)`;
+    } else if (isMoistureLow) {
+      reason = `Automático: Umidade abaixo da ideal (${moisture.toFixed(0)}% < ${idealMoisture.toFixed(0)}%)`;
+    } else {
+      reason = `Automático: Temperatura elevada (${temperature.toFixed(1)}°C)`;
+    }
+    sector.status = 'irrigating';
+    sector.flowRate = parseFloat(sector.flowRate) > 0 ? parseFloat(sector.flowRate) : 45.0;
+    sector.lastActivatedAt = sector.lastActivatedAt || new Date().toISOString();
+    sector.activationReason = reason;
+    try { require('./irrigationController').resumeFallback(); } catch (_) {}
+  } else if (moisture >= idealMoisture && moisture >= maxCutoff && !isTempHigh && sector.status === 'irrigating') {
+    sector.status = 'idle';
+    sector.flowRate = 0.0;
+    sector.activationReason = null;
+  }
+  return sector;
+}
+
 exports.evaluateSectorAutomationDb = evaluateSectorAutomationDb;
+exports.evaluateSectorAutomationFallback = evaluateSectorAutomationFallback;
 exports.getFallbackSectors = () => fallbackSectors;
 
 exports.stopAllFallbackSectors = () => {
@@ -357,6 +427,7 @@ exports.updateSector = async (req, res) => {
     if (minMoistureTrigger !== undefined) sector.minMoistureTrigger = parseFloat(minMoistureTrigger);
     if (maxMoistureCutoff !== undefined) sector.maxMoistureCutoff = parseFloat(maxMoistureCutoff);
     if (isEnabled !== undefined) sector.isEnabled = Boolean(isEnabled);
+    evaluateSectorAutomationFallback(sector);
     return res.json(sector);
   } catch (error) {
     console.error('Error updating sector:', error);

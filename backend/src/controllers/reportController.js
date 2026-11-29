@@ -143,17 +143,32 @@ function calculateMonthlyMetrics(rows) {
   return { summary, monthlySavingsChart };
 }
 
+let fallbackProductivity = [
+  { id: 1, label: 'Talhão A', currentCycle: 68.0, previousCycle: 60.0, crop: 'Soja', year: 2026 },
+  { id: 2, label: 'Talhão B', currentCycle: 74.0, previousCycle: 64.0, crop: 'Milho', year: 2026 },
+];
+
 exports.getReportsOverview = async (req, res) => {
   try {
     const monthlyRows = await getMonthlyDataFromDb();
     const { summary, monthlySavingsChart } = calculateMonthlyMetrics(monthlyRows);
     let activationEvents = [];
-    let productivity = [
-      { label: 'Talhão A', currentCycle: 68.0, previousCycle: 60.0 },
-      { label: 'Talhão B', currentCycle: 74.0, previousCycle: 64.0 },
-    ];
+    let productivity = fallbackProductivity;
 
     if (db.isDbConnected()) {
+      try {
+        const prodRes = await db.query('SELECT * FROM productivity_metrics ORDER BY id ASC');
+        if (prodRes.rows.length > 0) {
+          productivity = prodRes.rows.map(p => ({
+            id: p.id,
+            label: p.plot_label,
+            currentCycle: parseFloat(p.current_cycle_yield),
+            previousCycle: parseFloat(p.previous_cycle_yield),
+            crop: p.crop || 'Milho',
+            year: parseInt(p.year || 2026, 10),
+          }));
+        }
+      } catch (_) {}
       try {
         const eventsRes = await db.query(`
           SELECT e.id, e.sector_id, COALESCE(s.name, e.sector_id) AS sector_name,
@@ -489,5 +504,57 @@ exports.downloadReport = async (req, res) => {
   } catch (error) {
     console.error('Error exporting report:', error);
     return res.status(500).json({ error: 'Erro ao exportar relatório do banco de dados' });
+  }
+};
+
+// --- RF21 (Registrar Produtividade) & RF22 (Gerar Relatório de Produtividade) ---
+
+exports.createProductivityRecord = async (req, res) => {
+  const { plotLabel, currentCycleYield, previousCycleYield = 60.0, crop = 'Milho', year = 2026 } = req.body;
+
+  if (!plotLabel || !String(plotLabel).trim() || currentCycleYield === undefined || Number.isNaN(Number(currentCycleYield)) || Number(currentCycleYield) <= 0) {
+    return res.status(400).json({
+      error: 'Área/Talhão (plotLabel) e produtividade do ciclo atual (currentCycleYield > 0) são obrigatórios [RF21].',
+    });
+  }
+
+  const cleanPlot = String(plotLabel).trim();
+  const currYield = parseFloat(currentCycleYield);
+  const prevYield = parseFloat(previousCycleYield ?? 60.0);
+  const cleanCrop = String(crop || 'Milho').trim();
+  const cleanYear = parseInt(year || 2026, 10);
+
+  try {
+    if (db.isDbConnected()) {
+      const insertRes = await db.query(
+        `INSERT INTO productivity_metrics (plot_label, current_cycle_yield, previous_cycle_yield, crop, year)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING *`,
+        [cleanPlot, currYield, prevYield, cleanCrop, cleanYear]
+      );
+      const row = insertRes.rows[0];
+      return res.status(201).json({
+        id: row.id,
+        label: row.plot_label,
+        currentCycle: parseFloat(row.current_cycle_yield),
+        previousCycle: parseFloat(row.previous_cycle_yield),
+        crop: row.crop,
+        year: parseInt(row.year, 10),
+      });
+    }
+
+    const newRecord = {
+      id: fallbackProductivity.length + 1,
+      label: cleanPlot,
+      currentCycle: currYield,
+      previousCycle: prevYield,
+      crop: cleanCrop,
+      year: cleanYear,
+    };
+    fallbackProductivity.push(newRecord);
+    return res.status(201).json(newRecord);
+  } catch (error) {
+    console.error('Error registering productivity:', error);
+    return res.status(500).json({ error: 'Erro ao registrar produtividade agrícola' });
   }
 };
