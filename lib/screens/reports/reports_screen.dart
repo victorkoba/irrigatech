@@ -571,10 +571,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
                     children: [
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
                             width: 10,
@@ -589,7 +591,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
                             'Economia Positiva (Verde)',
                             style: TextStyle(fontSize: 10, color: AppColors.onSurfaceVariant),
                           ),
-                          const SizedBox(width: 12),
+                        ],
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Container(
                             width: 10,
                             height: 10,
