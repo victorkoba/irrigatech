@@ -71,29 +71,30 @@ def seed_initial_history():
 
 
 def generate_reading_for_sector(sector: dict, tick_count: int) -> dict:
-    sector_id = sector.get("id", "A")
-    is_irrigating = bool(sector.get("isIrrigating", False))
+    sector_id = sector.get("id", "setor_a")
+    is_irrigating = sector.get("status") == "irrigating" or bool(sector.get("isIrrigating", False))
 
     # Base de umidade maior se estiver irrigando
-    base_moisture = 74.0 if is_irrigating else 64.0
+    base_moisture = 68.0 if is_irrigating else 52.0
     moisture = round(random.uniform(base_moisture - 6.0, base_moisture + 8.0), 1)
 
-    # Temperatura e precipitação para janela de 10 em 10 minutos
+    # Temperatura, umidade relativa do ar (RF03) e precipitação (RF04)
     temperature = round(random.uniform(22.5, 31.0), 1)
+    air_humidity = round(random.uniform(54.0, 82.0), 1)
     precipitation = round(random.choice([0.0, 0.0, 0.2, 0.5, 1.2, 2.5]), 1)
 
-    # Consumo de água (L) e energia (kWh)
-    water_consumption = round(random.uniform(110.0, 170.0) if is_irrigating else random.uniform(40.0, 95.0), 1)
-    energy_consumption = round(random.uniform(14.0, 27.0) if is_irrigating else random.uniform(6.0, 14.0), 2)
+    # Consumo de água (m³/h) e energia (kWh)
+    water_consumption = round(random.uniform(42.0, 68.0) if is_irrigating else random.uniform(20.0, 45.0), 1)
+    energy_consumption = round(random.uniform(38.0, 62.0) if is_irrigating else random.uniform(18.0, 38.0), 2)
     efficiency = round(random.uniform(91.0, 98.5), 1)
 
-    # A cada 6 ciclos (~60s), simula um pico em um setor para demonstrar alertas condicionais
-    if tick_count > 0 and tick_count % 6 == 0 and sector_id == "A":
+    # A cada 6 ciclos (~60s), simula um pico no Setor A para demonstrar alertas condicionais
+    if tick_count > 0 and tick_count % 6 == 0 and sector_id == "setor_a":
         spike_type = random.choice(["water", "energy", "temperature"])
         if spike_type == "water":
-            water_consumption = round(random.uniform(210.0, 245.0), 1)
+            water_consumption = round(random.uniform(85.0, 110.0), 1)
         elif spike_type == "energy":
-            energy_consumption = round(random.uniform(36.0, 44.0), 2)
+            energy_consumption = round(random.uniform(105.0, 130.0), 2)
         else:
             temperature = round(random.uniform(36.0, 39.5), 1)
 
@@ -101,6 +102,7 @@ def generate_reading_for_sector(sector: dict, tick_count: int) -> dict:
         "sectorId": sector_id,
         "moisture": moisture,
         "temperature": temperature,
+        "airHumidity": air_humidity,
         "precipitation": precipitation,
         "waterConsumption": water_consumption,
         "energyConsumption": energy_consumption,
