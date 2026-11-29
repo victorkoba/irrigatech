@@ -108,23 +108,18 @@ O sistema separa os níveis de acesso no banco de dados entre **ADMIN (Master Ú
 
 ---
 
-## 4. Entregáveis Oficiais e Documentação Técnica (Sprint 3 Final)
+## 4. Documentação Técnica e Entregáveis
 
-Todos os documentos exigidos nas Sprints 1, 2 e 3 estão versionados no repositório e sincronizados no Google Drive do projeto:
+Os manuais de engenharia, especificações técnicas e evidências de testes estão disponíveis em formato Markdown no repositório e compilados no Google Drive do projeto (pasta `SPRINT 3`):
 
-| Entregável da Sprint 3 | Arquivo no Repositório | Descrição |
-| :--- | :---: | :--- |
-| **ERS Final (Versão 3.0)** | [DOCUMENTO_ERS_FINAL.md](./DOCUMENTO_ERS_FINAL.md) | Especificação completa (24 RFs, 17 RNFs, 13 RNs), 15 tabelas e diagramas UML/DER atualizados |
-| **Documentação da API REST** | [DOCUMENTACAO_API.md](./DOCUMENTACAO_API.md) | Catálogo técnico dos 28 endpoints REST, payloads JSON, códigos HTTP e DER |
-| **Relatório e Evidências de Testes** | [EVIDENCIAS_TESTES.md](./EVIDENCIAS_TESTES.md) | Resultado das **78 verificações automatizadas** (49 Backend + 29 Frontend — 100% aprovadas) e validação dos 17 RNFs |
-| **Matriz de Rastreabilidade (UCs)** | [MATRIZ_RASTREABILIDADE_FINAL.md](./MATRIZ_RASTREABILIDADE_FINAL.md) | Integração das Unidades Curriculares com requisitos, código-fonte e testes |
-| **Manual de Instalação e Execução** | [MANUAL_INSTALACAO_EXECUCAO.md](./MANUAL_INSTALACAO_EXECUCAO.md) | Guia passo a passo de instalação, banco PostgreSQL/Docker, scripts Python e execução |
-| **Backlog Final do Produto** | [BACKLOG_FINAL.md](./BACKLOG_FINAL.md) | Itens concluídos (Sprints 1–3), itens retirados/adaptados com justificativa e backlog futuro |
-| **Limitações e Propostas de Evolução** | [REGISTRO_LIMITACOES_EVOLUCAO.md](./REGISTRO_LIMITACOES_EVOLUCAO.md) | Limitações técnicas do MVP e roadmap de evolução para produção (LoRaWAN, MQTT, IA, Multi-Tenant) |
-| **Registro de Dificuldades e Decisões** | [REGISTRO_DIFICULDADES_DECISOES.md](./REGISTRO_DIFICULDADES_DECISOES.md) | Histórico de engenharia, decisões arquiteturais e lições aprendidas |
-| **Apresentação da Mostra** | [APRESENTACAO_MOSTRA.md](./APRESENTACAO_MOSTRA.md) | Estrutura de 12 slides, pitch executivo e roteiro de demonstração ao vivo para a Mostra |
-| **Participação Individual** | [EVIDENCIAS_PARTICIPACAO_INDIVIDUAL.md](./EVIDENCIAS_PARTICIPACAO_INDIVIDUAL.md) | Detalhamento das entregas, módulos e commits de cada integrante nas Sprints 1, 2 e 3 |
-| **Banco de Dados Consolidado (SQL)** | [backend/database/schema.sql](./backend/database/schema.sql) | DDL + Seed completo das 15 tabelas relacionais compatível com DBeaver, pgAdmin e psql |
+| Documento | Formato | Descrição |
+|:---|:---:|:---|
+| **Manual da API REST** | [MD](./DOCUMENTACAO_API.md) | Catálogo dos 28 endpoints REST, contratos JSON e modelagem das 15 tabelas PostgreSQL |
+| **Evidências de Testes** | [MD](./EVIDENCIAS_TESTES.md) | Relatório dos 78 testes automatizados (49 Backend + 29 Flutter) e verificação dos 17 RNFs |
+| **Registro de Engenharia** | [MD](./REGISTRO_DIFICULDADES_DECISOES.md) | Dificuldades enfrentadas, decisões de arquitetura e evolução de escopo |
+| **Banco de Dados Consolidado** | [SQL](./backend/database/schema.sql) | DDL + Seed completo das 15 tabelas relacionais compatível com DBeaver, pgAdmin e psql |
+
+> **Nota:** Os demais entregáveis documentais da Sprint 3 (ERS Final v3.0, Diagramas UML/DER atualizados, Matriz de Rastreabilidade das UCs, Manual de Instalação, Backlog Final, Registro de Limitações e Propostas de Evolução, Apresentação da Mostra e Evidências de Participação Individual) encontram-se organizados na pasta `SPRINT 3` do Google Drive da equipe.
 
 ---
 
