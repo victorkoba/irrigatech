@@ -698,15 +698,15 @@ describe('6. Telemetria e Monitoramento de Sensores IoT', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Sensor Umidade Solo Teste E-01',
+        name: 'Sensor Umidade Solo Teste A-02',
         deviceType: 'SENSOR_SOLO',
         model: 'ESP32 + Capacitivo v2',
-        sectorId: 'setor_e',
+        sectorId: 'setor_a',
       }),
     });
     assert.strictEqual(createRes.status, 201);
     const createdDev = await createRes.json();
-    assert.strictEqual(createdDev.sectorId, 'setor_e');
+    assert.strictEqual(createdDev.sectorId, 'setor_a');
     assert.strictEqual(createdDev.status, 'ONLINE');
 
     // Remove dispositivo IoT

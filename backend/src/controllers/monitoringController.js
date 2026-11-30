@@ -816,6 +816,9 @@ exports.createIotDevice = async (req, res) => {
     fallbackDevices.push(newDevice);
     return res.status(201).json(formatDeviceRow(newDevice));
   } catch (error) {
+    if (error && error.code === '23503') {
+      return res.status(400).json({ error: `O setor informado (${cleanSector}) não existe no banco de dados.` });
+    }
     console.error('Error creating IoT device:', error);
     return res.status(500).json({ error: 'Erro ao cadastrar dispositivo IoT' });
   }
