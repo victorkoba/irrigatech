@@ -5,14 +5,22 @@ const { runMigrations } = require('../../database/migrate');
 
 let isConnected = false;
 
-const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
-  port: parseInt(process.env.DB_PORT || '5432', 10),
-  user: process.env.DB_USER || 'postgres',
-  password: process.env.DB_PASSWORD || 'postgrespassword',
-  database: process.env.DB_NAME || 'irrigatech',
-  connectionTimeoutMillis: 2000,
-});
+// Na Vercel (Neon) a conexão chega pronta em DATABASE_URL, já com sslmode=require.
+// Localmente, quando DB_HOST está definido, continua valendo a configuração DB_*.
+const connectionString = !process.env.DB_HOST && (process.env.DATABASE_URL || process.env.POSTGRES_URL);
+
+const pool = new Pool(
+  connectionString
+    ? { connectionString, connectionTimeoutMillis: 10000 }
+    : {
+        host: process.env.DB_HOST || 'localhost',
+        port: parseInt(process.env.DB_PORT || '5432', 10),
+        user: process.env.DB_USER || 'postgres',
+        password: process.env.DB_PASSWORD || 'postgrespassword',
+        database: process.env.DB_NAME || 'irrigatech',
+        connectionTimeoutMillis: 2000,
+      }
+);
 
 async function checkDatabaseConnection() {
   try {
@@ -34,11 +42,12 @@ async function checkDatabaseConnection() {
   }
 }
 
-// Check initial connection
-checkDatabaseConnection();
+// Check initial connection (a promise resolve sempre, conectando ou não)
+const ready = checkDatabaseConnection();
 
 module.exports = {
   pool,
+  ready,
   isDbConnected: () => isConnected,
   checkDatabaseConnection,
   query: (text, params) => pool.query(text, params),
