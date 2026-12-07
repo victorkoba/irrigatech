@@ -22,12 +22,6 @@ app.use(cors());
 app.use(express.json());
 app.use(morgan('dev'));
 
-// Em ambiente serverless cada instância nova só responde depois de tentar conectar ao banco,
-// senão a primeira requisição cairia no modo em memória.
-app.use((req, res, next) => {
-  db.ready.then(() => next());
-});
-
 // Health check & DB status
 app.get('/api/health', (req, res) => {
   res.json({
